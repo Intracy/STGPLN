@@ -1,0 +1,35 @@
+name: Prüfung
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  code:
+    name: Typen, Tests und Abläufe
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { TZ: Europe/Berlin }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright, path: test-results, retention-days: 7 }
+  container:
+    name: Container starten
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./setup.sh lokal
+      - run: docker compose up -d --build --wait --wait-timeout 120
+      - run: docker compose logs stgpln | grep "Einrichtungscode"
+      - run: curl -fsS http://localhost:3000/api/gesund && curl -fsS http://localhost:3000/ | grep "STGPLN"

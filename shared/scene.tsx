@@ -18,6 +18,8 @@ export interface SceneProps {
   mark?: Map<string, string>; ghost?: boolean; names?: boolean; hot?: Set<string>; font?: string; mono?: string; grid?: boolean;
 }
 const d = (p: Pt[], close = false) => p.map(([x, y], i) => `${i ? "L" : "M"}${Math.round(x)} ${Math.round(y)}`).join("") + (close ? "Z" : "");
+/** Liegt unter den Kabeln. Alles andere steht darüber, so verschwinden Kabelenden unter ihrem Gerät. */
+const FLOOR = new Set(["flaeche", "podest", "traverse", "mauer", "wand", "reihe", "tisch"]);
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 export function Text({ x, y, size, fill, children, anchor = "middle", weight = 500, halo, font, rot }: { x: number; y: number; size: number; fill: string; children: string; anchor?: "start" | "middle" | "end"; weight?: number; halo?: string; font?: string; rot?: number }) {
@@ -34,8 +36,15 @@ export const Scene = React.memo(function Scene(s: SceneProps) {
   const lines: string[] = []; if (s.grid !== false) { for (let x = Math.ceil(B.x / step) * step; x < B.x + B.w; x += step) lines.push(`M${x} ${B.y}V${B.y + B.h}`); for (let y = Math.ceil(B.y / step) * step; y < B.y + B.h; y += step) lines.push(`M${B.x} ${y}H${B.x + B.w}`); }
   const sh = doc.meta.sheet, placed: { x: number; y: number; w: number; h: number }[] = [];
   const free = (x: number, y: number, w: number, h: number) => { const r = { x: x - w / 2, y: y - h, w, h }; if (placed.some((q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h)) return false; placed.push(r); return true; };
-  const paths = new Map<string, Pt[]>(); for (const id in doc.cables) { const k = doc.cables[id]; if (!O[k.from.obj] || !O[k.to.obj] || !show(sigOf(k.sig).layer) || (s.hideHouse && k.house)) continue; const p = route(doc, k); if (p.length > 1) paths.set(id, p); }
-  const drawn = spread(paths, u * 3.6), clipId = `raum${s.grid === false ? "p" : ""}`;
+  const paths = new Map<string, Pt[]>(), house = new Map<string, { id: string; n: number }>(); for (const id in doc.cables) { const k = doc.cables[id]; if (!O[k.from.obj] || !O[k.to.obj] || !show(sigOf(k.sig).layer) || (s.hideHouse && k.house)) continue; if (k.house) { const key = `${k.from.obj}>${k.to.obj}`, h = house.get(key); if (h) { h.n++; if (!s.hot?.has(id)) continue; } else house.set(key, { id, n: 1 }); } const p = route(doc, k); if (p.length > 1) paths.set(id, p); }
+  const many = new Map([...house.values()].map((h) => [h.id, h.n])), drawn = spread(paths, u * 3.6), clipId = `raum${s.grid === false ? "p" : ""}`;
+  const labels: React.ReactElement[] = [];
+  const draw = (ids: string[]) => ids.map((id) => {
+        const o = O[id], k = kinds(o.kind), mk = s.mark?.get(id), hid = o.parent && O[o.parent] && !near && u > 16; if (hid && !mk) return null;
+        if (k.sym === "notiz") return <g key={id} data-o={id} opacity={dim(o.layer)}><Text x={o.x} y={o.y + fs * 0.35} size={fs * 1.1} fill={t.ink} weight={600} halo={t.panel} font={s.font} rot={o.rot}>{o.text || o.name}</Text></g>;
+        const min = u * 11, sc = Math.max(1, min / Math.max(o.w, o.d));
+        return <g key={id} data-o={id} opacity={dim(o.layer)} transform={`translate(${o.x} ${o.y}) rotate(${o.rot})${sc > 1.05 ? ` scale(${sc.toFixed(2)})` : ""}`}>{mk && <rect x={-o.w / 2 - u * 5 / sc} y={-o.d / 2 - u * 5 / sc} width={o.w + (u * 10) / sc} height={o.d + (u * 10) / sc} fill={mk} fillOpacity={0.25} stroke={mk} strokeWidth={(u * 2) / sc} />}<Symbol sym={k.sym} w={o.w} d={o.d} s={sw / sc} i={o.house ? t.house : t.ink} f={k.sym === "flaeche" ? t.ground : t.body} a={o.house ? t.house : o.color ?? layerOf(o.layer).color} /></g>;
+      });
   return (
     <g fontFamily={s.font ?? "Space Grotesk"}>
       {!s.ghost && <path d={d(doc.meta.outline, true)} fill={t.panel} />}
@@ -45,17 +54,14 @@ export const Scene = React.memo(function Scene(s: SceneProps) {
       {!s.ghost && <path d={d(doc.meta.outline, true)} fill="none" stroke={t.ink} strokeWidth={Math.max(u * 2.6, 40)} strokeLinejoin="miter" opacity={dim("raum")} />}
       <defs><clipPath id={clipId}><path d={d(doc.meta.outline, true)} /></clipPath></defs>
       {s.cones !== false && <g clipPath={`url(#${clipId})`}>{list.map((id) => { const o = O[id], v = o.cone ? view(o, kinds(o.kind)) : null; if (!v) return null; const L = Math.min(12000, Math.hypot(B.w, B.h) * 0.6), h = Math.min(v.h, 150) / 2, p = (g: number): Pt => [o.x - Math.sin(rad(o.rot + g)) * L, o.y + Math.cos(rad(o.rot + g)) * L], a = p(-h), b = p(h), c = layerOf(o.layer).color; return <path key={`k${id}`} d={`M${o.x} ${o.y}L${a[0].toFixed(0)} ${a[1].toFixed(0)}A${L} ${L} 0 0 1 ${b[0].toFixed(0)} ${b[1].toFixed(0)}Z`} fill={c} fillOpacity={0.09 * dim(o.layer)} stroke={c} strokeOpacity={0.45 * dim(o.layer)} strokeWidth={u * 0.8} />; })}</g>}
-      {list.map((id) => {
-        const o = O[id], k = kinds(o.kind), mk = s.mark?.get(id), hid = o.parent && O[o.parent] && !near && u > 16; if (hid && !mk) return null;
-        if (k.sym === "notiz") return <g key={id} data-o={id} opacity={dim(o.layer)}><Text x={o.x} y={o.y + fs * 0.35} size={fs * 1.1} fill={t.ink} weight={600} halo={t.panel} font={s.font} rot={o.rot}>{o.text || o.name}</Text></g>;
-        const min = u * 11, sc = Math.max(1, min / Math.max(o.w, o.d));
-        return <g key={id} data-o={id} opacity={dim(o.layer)} transform={`translate(${o.x} ${o.y}) rotate(${o.rot})${sc > 1.05 ? ` scale(${sc.toFixed(2)})` : ""}`}>{mk && <rect x={-o.w / 2 - u * 5 / sc} y={-o.d / 2 - u * 5 / sc} width={o.w + (u * 10) / sc} height={o.d + (u * 10) / sc} fill={mk} fillOpacity={0.25} stroke={mk} strokeWidth={(u * 2) / sc} />}<Symbol sym={k.sym} w={o.w} d={o.d} s={sw / sc} i={o.house ? t.house : t.ink} f={k.sym === "flaeche" ? t.ground : t.body} a={o.house ? t.house : o.color ?? layerOf(o.layer).color} /></g>;
-      })}
+      {draw(list.filter((id) => FLOOR.has(kinds(O[id].kind).sym)))}
       {Object.entries(doc.cables).map(([id, k]) => {
         const sig = sigOf(k.sig), q = drawn.get(id); if (!q) return null; const mk = s.mark?.get(id) ?? (s.hot?.has(id) ? t.red : undefined), open = !k.from.port || !k.to.port, c = k.house ? t.house : sig.color;
-        const c0 = midPoint(q), lab = mid1 && !k.house && names, w = fs * 0.62 * (near ? k.nr.length + 1 + (laid.get(id)?.label.length ?? 0) : k.nr.length) + fs * 0.4, ok = lab && free(c0[0], c0[1] + fs * 0.65, w, fs * 1.3);
-        return <g key={id} data-c={id} opacity={dim(sig.layer)}><path d={d(q)} fill="none" stroke="transparent" strokeWidth={u * 12} data-hit="1" />{mk && <path d={d(q)} fill="none" stroke={mk} strokeWidth={u * 7} strokeOpacity={0.4} />}<path d={d(q)} fill="none" stroke={c} strokeWidth={u * (k.house ? 1.2 : 2)} strokeLinejoin="round" strokeDasharray={open ? `${u * 3} ${u * 4}` : k.house ? `${u * 9} ${u * 5}` : sig.dash?.split(" ").map((v) => +v * u).join(" ")} />{ok && <><rect x={c0[0] - w / 2} y={c0[1] - fs * 0.65} width={w} height={fs * 1.3} fill={t.panel} stroke={c} strokeWidth={u} /><Text x={c0[0]} y={c0[1] + fs * 0.33} size={fs * 0.9} fill={t.ink} weight={500} font={s.mono ?? "Space Mono"}>{near ? `${k.nr} ${laid.get(id)?.label ?? ""}` : k.nr}</Text></>}</g>;
+        const n = many.get(id) ?? 0, text = k.house ? `${n} Hausleitungen` : near ? `${k.nr} ${laid.get(id)?.label ?? ""}` : k.nr, c0 = midPoint(q), lab = mid1 && (!k.house || n > 1) && names, w = fs * 0.62 * text.length + fs * 0.4, ok = lab && free(c0[0], c0[1] + fs * 0.65, w, fs * 1.3);
+        return <g key={id} data-c={id} opacity={dim(sig.layer)}><path d={d(q)} fill="none" stroke="transparent" strokeWidth={u * 12} data-hit="1" />{mk && <path d={d(q)} fill="none" stroke={mk} strokeWidth={u * 7} strokeOpacity={0.4} />}<path d={d(q)} fill="none" stroke={c} strokeWidth={u * (k.house ? 2.4 : 2)} strokeLinejoin="round" strokeDasharray={open ? `${u * 3} ${u * 4}` : k.house ? `${u * 9} ${u * 5}` : sig.dash?.split(" ").map((v) => +v * u).join(" ")} />{ok && void labels.push(<g key={`t${id}`} data-c={id} opacity={dim(sig.layer)}><rect x={c0[0] - w / 2} y={c0[1] - fs * 0.65} width={w} height={fs * 1.3} fill={t.panel} stroke={c} strokeWidth={u} /><Text x={c0[0]} y={c0[1] + fs * 0.33} size={fs * 0.9} fill={t.ink} weight={500} font={s.mono ?? "Space Mono"}>{text}</Text></g>)}</g>;
       })}
+      {draw(list.filter((id) => !FLOOR.has(kinds(O[id].kind).sym)))}
+      {labels}
       {names && list.map((id) => {
         const o = O[id], k = kinds(o.kind); if (k.sym === "notiz") return null; const kids = hang.get(id), c = corners(o), b = box(c), quiet = ["sessel", "sofa2", "sofa3", "rund", "mikro", "klein", "stuhl", "reihe", "tuer", "mauer", "pflanze", "kasten", "saeule", "podest"].includes(k.sym), big = o.w > 3000 && o.d > 2000;
         if (o.parent && O[o.parent] && !near) return null; if (u > 40 && !kids) return null; if (!near && (quiet || o.house) && !kids && !(o.house && o.w > 2500)) return null;

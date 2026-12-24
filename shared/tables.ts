@@ -1,7 +1,7 @@
 import type { Doc, Kinds, LayerId, Rules } from "./types";
 import { lay, lengths, portOf, used, type Laid } from "./cables";
 import { circuits, poeSource } from "./checks";
-import { inRack, num, portsOf } from "./geo";
+import { inRack, num, portsOf, support } from "./geo";
 import { LAYERS, SIGNALS, sigOf } from "./signals";
 
 export interface Table { id: string; title: string; head: string[]; rows: { id: string; ref?: { o?: string; k?: string }; cells: string[]; warn?: boolean }[]; empty: string }
@@ -40,7 +40,7 @@ const TITLES: [LayerId, string][] = [["raum", "Raum"], ["buehne", "Bühne und Ku
 /** Reihenfolge wie auf der Baustelle: erst aufstellen, dann verkabeln, dann prüfen. */
 export function buildList(doc: Doc, kinds: Kinds, r: Rules, laid: Map<string, Laid> = lay(doc, kinds, r)): Section[] {
   const out: Section[] = [], O = doc.objects, ids = Object.keys(O).filter((i) => !O[i].house && O[i].layer !== "notizen" && O[i].kind !== "person");
-  for (const [layer, title] of TITLES) { const t = ids.filter((i) => O[i].layer === layer).sort((a, b) => byNr(O[a].name, O[b].name)).map((i) => { const o = O[i], k = kinds(o.kind); return { key: `o:${i}`, ref: { o: i }, text: o.name, sub: [k.name !== o.name.replace(/\s\d+$/, "") ? [k.maker, k.name].filter(Boolean).join(" ") : "", inRack(o) ? `${O[o.parent!]?.name}, HE ${o.he}` : o.parent ? `an ${O[o.parent]?.name}` : "", !inRack(o) && o.z ? `Höhe ${num(o.z / 1000, 2)} m` : "", o.ip ?? ""].filter(Boolean).join(" · ") }; }); if (t.length) out.push({ id: layer, title, color: LAYERS.find((l) => l.id === layer)!.color, tasks: t }); }
+  for (const [layer, title] of TITLES) { const t = ids.filter((i) => O[i].layer === layer).sort((a, b) => byNr(O[a].name, O[b].name)).map((i) => { const o = O[i], k = kinds(o.kind); return { key: `o:${i}`, ref: { o: i }, text: o.name, sub: [k.name !== o.name.replace(/\s\d+$/, "") ? [k.maker, k.name].filter(Boolean).join(" ") : "", inRack(o) ? `${O[o.parent!]?.name}, HE ${o.he}` : o.parent ? `an ${O[o.parent]?.name}` : "", !inRack(o) && o.z ? (support(doc, o) ? `auf ${support(doc, o)!.name}` : `Höhe ${num(o.z / 1000, 2)} m`) : "", o.ip ?? ""].filter(Boolean).join(" · ") }; }); if (t.length) out.push({ id: layer, title, color: LAYERS.find((l) => l.id === layer)!.color, tasks: t }); }
   const cables = Object.keys(doc.cables).filter((i) => !doc.cables[i].house && doc.cables[i].sig !== "hf");
   for (const l of LAYERS) { const t = cables.filter((i) => sigOf(doc.cables[i].sig).layer === l.id).sort((a, b) => byNr(doc.cables[a].nr, doc.cables[b].nr)).map((i) => { const k = doc.cables[i], a = endName(doc, kinds, k.from), b = endName(doc, kinds, k.to); return { key: `c:${i}`, ref: { k: i }, text: `${k.nr}  ${a.name} bis ${b.name}`, sub: `${laid.get(i)!.type} ${laid.get(i)!.label} · ${a.port} bis ${b.port}` }; }); if (t.length) out.push({ id: `k-${l.id}`, title: `Kabel ${l.name}`, color: l.color, tasks: t }); }
   const has = (f: (id: string) => boolean) => ids.some(f), test: Task[] = [];

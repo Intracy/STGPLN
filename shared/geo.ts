@@ -44,9 +44,17 @@ export const m = (mm: number, n = 1) => (mm / 1000).toLocaleString("de-DE", { mi
 export const num = (v: number, n = 1) => v.toLocaleString("de-DE", { maximumFractionDigits: n });
 
 /** Legt übereinanderliegende Kabel nebeneinander, damit man jedes einzeln sieht und trifft. Nur fürs Bild, die Länge bleibt. */
-export function spread(paths: Map<string, Pt[]>, gap: number): Map<string, Pt[]> {
+/** Entfernt Punkte, an denen der Weg geradeaus weiterläuft. */
+const straight = (p: Pt[]) => p.filter((b, i) => { const a = p[i - 1], c = p[i + 1]; return !a || !c || Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) > 1 || (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < 0; });
+export function spread(input: Map<string, Pt[]>, gap: number): Map<string, Pt[]> {
+  const paths = new Map([...input].map(([k, p]) => [k, straight(p)]));
   const out = new Map([...paths].map(([k, p]) => [k, p.map(([x, y]) => [x, y] as Pt)])), groups = new Map<string, { id: string; i: number; a: number; b: number }[]>(), raster = Math.max(60, gap * 2);
   for (const [id, p] of paths) for (let i = 1; i < p.length; i++) { const v = Math.abs(p[i][0] - p[i - 1][0]) < 1, a = v ? p[i - 1][1] : p[i - 1][0], b = v ? p[i][1] : p[i][0]; if (Math.abs(a - b) < 1) continue; const key = `${v ? "v" : "h"}${Math.round((v ? p[i][0] : p[i][1]) / raster)}`; groups.set(key, [...(groups.get(key) ?? []), { id, i, a: Math.min(a, b), b: Math.max(a, b) }]); }
   for (const [key, l] of groups) { if (l.length < 2) continue; l.sort((x, y) => x.a - y.a || x.id.localeCompare(y.id)); const ends: number[] = [], slot = l.map((s) => { let n = ends.findIndex((e) => e <= s.a - gap); if (n < 0) n = ends.length; ends[n] = s.b; return n; }); if (ends.length < 2) continue; const ax = key[0] === "v" ? 0 : 1; l.forEach((s, j) => { const o = (slot[j] - (ends.length - 1) / 2) * gap, p = out.get(s.id)!; p[s.i][ax] += o; p[s.i - 1][ax] += o; }); }
   return out;
 }
+
+/** Worauf ein Objekt steht: Tisch, Podest oder Bühne, wenn die Höhe dazu passt. */
+export function support(doc: Doc, o: Obj): Obj | undefined { if (o.z <= 0 || o.parent) return; return Object.values(doc.objects).filter((s) => s !== o && ["tisch", "podest", "podest-1", "buehne"].includes(s.kind) && s.h > 0 && Math.abs(s.z + s.h - o.z) < 30 && inside([o.x, o.y], corners(s))).sort((a, b) => a.w * a.d - b.w * b.d)[0]; }
+/** Bühne, auf der beide Enden eines Kabels stehen. Das Kabel liegt dann auf dem Bühnenboden, nicht im Saal. */
+export function sharedStage(doc: Doc, a: Obj, b: Obj): number { let h = 0; for (const s of Object.values(doc.objects)) if (s.kind === "buehne" && a.z >= s.h - 30 && b.z >= s.h - 30 && s.h > h) { const c = corners(s); if (inside([a.x, a.y], c) && inside([b.x, b.y], c)) h = s.h; } return h; }

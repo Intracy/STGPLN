@@ -1,0 +1,26 @@
+# STGPLN. Einstieg: ./setup.sh, danach docker compose up -d --build
+name: stgpln
+services:
+  stgpln:
+    build: .
+    image: stgpln:local
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?Bitte zuerst ./setup.sh ausfuehren}
+      TRUST_PROXY: "1"
+    volumes: ["data:/data"]
+    # Von außen nur über Caddy. Hinter dem Proxy eines NAS oder Servers: BIND=0.0.0.0
+    ports: ["${BIND:-127.0.0.1}:${APP_PORT:-3000}:3000"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  # Holt und erneuert das Zertifikat selbst. Aktiv, wenn COMPOSE_PROFILES=https in der .env steht.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to stgpln:3000
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    depends_on: { stgpln: { condition: service_healthy } }
+volumes: { data: {}, caddy: {} }

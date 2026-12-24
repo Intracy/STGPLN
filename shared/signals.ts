@@ -2,7 +2,7 @@ import type { LayerId, Rules, Signal } from "./types";
 
 export const LAYERS: { id: LayerId; name: string; color: string }[] = [
   { id: "raum", name: "Raum", color: "#8a8a8e" },
-  { id: "buehne", name: "Bühne und Kulisse", color: "#b08a5b" },
+  { id: "buehne", name: "Bühne", color: "#b08a5b" },
   { id: "traversen", name: "Traversen", color: "#9aa3ad" },
   { id: "video", name: "Video", color: "#2f7de1" },
   { id: "regie", name: "Regie", color: "#8a63d2" },
@@ -10,7 +10,7 @@ export const LAYERS: { id: LayerId; name: string; color: string }[] = [
   { id: "licht", name: "Licht", color: "#d99a00" },
   { id: "strom", name: "Strom", color: "#d9480f" },
   { id: "netzwerk", name: "Netzwerk", color: "#0c98a6" },
-  { id: "notizen", name: "Notizen und Maße", color: "#c2417c" },
+  { id: "notizen", name: "Notizen, Maße", color: "#c2417c" },
 ];
 export const layerOf = (id: LayerId) => LAYERS.find((l) => l.id === id) ?? LAYERS[0];
 

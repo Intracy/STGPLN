@@ -1,5 +1,5 @@
 import type { Cable, Doc, End, Kinds, Obj, Port, Rules, Signal } from "./types";
-import { corners, inRack, inside, pathLength, portsOf, route } from "./geo";
+import { corners, inRack, inside, pathLength, portsOf, route, sharedStage } from "./geo";
 import { SIGNALS, sigOf } from "./signals";
 
 export const portOf = (doc: Doc, kinds: Kinds, e: End): Port | undefined => { const o = doc.objects[e.obj]; return o && e.port ? portsOf(o, kinds).find((p) => p.id === e.port) : undefined; };
@@ -41,8 +41,8 @@ export const typeOf = (doc: Doc, kinds: Kinds, k: Cable) => { if (k.type) return
 /** Hängen beide Enden an derselben Traverse, stecken sie im selben Rack oder stehen sie auf demselben Tisch, muss das Kabel nicht auf den Boden. */
 const sameMount = (doc: Doc, a?: Obj, b?: Obj) => !!a && !!b && ((!!a.parent && a.parent === b.parent) || (a.z > 0 && b.z > 0 && Object.values(doc.objects).some((t) => t.kind === "tisch" && inside([a.x, a.y], corners(t)) && inside([b.x, b.y], corners(t)))));
 export function lengths(doc: Doc, k: Cable, r: Rules) {
-  const a = doc.objects[k.from.obj], b = doc.objects[k.to.obj], way = pathLength(route(doc, k)) / 1000, same = sameMount(doc, a, b);
-  const h = (o?: Obj) => (!o || same ? 0 : inRack(o) ? ((doc.objects[o.parent!]?.z ?? 0) + 500) / 1000 : o.z / 1000);
+  const a = doc.objects[k.from.obj], b = doc.objects[k.to.obj], way = pathLength(route(doc, k)) / 1000, same = sameMount(doc, a, b), floor = a && b && !same ? sharedStage(doc, a, b) : 0;
+  const h = (o?: Obj) => (!o || same ? 0 : inRack(o) ? ((doc.objects[o.parent!]?.z ?? 0) + 500) / 1000 : Math.max(0, o.z - floor) / 1000);
   const up = h(a), down = h(b), raw = way + up + down; return { way, up, down, raw, need: k.fixed ?? raw * r.factor + 2 * r.reserve };
 }
 export interface Laid { need: number; pieces: number[]; total: number; state: "bestand" | "standard" | "fehlt" | "haus"; label: string; type: string }
