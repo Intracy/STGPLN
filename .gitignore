@@ -1,8 +1,8 @@
 node_modules
-dist
-data
+/dist
+/data
 .env
-backup
+/backup
 test-results
 playwright-report
 *.log
